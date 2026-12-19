@@ -1,0 +1,24 @@
+{
+  "buckets": {
+    "bucket-akademik": {
+      "fungsi": "Penyimpanan data mahasiswa",
+      "isDefault": true
+    },
+    "bucket-dosen": {
+      "fungsi": "Penyimpanan data dosen",
+      "isDefault": true
+    },
+    "bucket-materi": {
+      "fungsi": "Penyimpanan materi perkuliahan",
+      "isDefault": true
+    },
+    "bucket-administrasi": {
+      "fungsi": "Dokumen administrasi",
+      "isDefault": true
+    },
+    "bucket-arsip": {
+      "fungsi": "Penyimpanan arsip akademik",
+      "isDefault": true
+    }
+  }
+}

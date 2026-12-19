@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bucket Storage - UAS Cloud Computing</title>
+  <style>
+    :root {
+      --bg: #f5f7f8;
+      --surface: #ffffff;
+      --border: #dce3e7;
+      --text: #18222a;
+      --muted: #5e6d78;
+      --primary: #0f766e;
+      --primary-hover: #115e59;
+      --danger: #b91c1c;
+      --soft: #eef6f5;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
+    aside {
+      width: 280px; background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; justify-content: space-between; padding: 16px;
+    }
+    .brand { font-weight: 700; font-size: 18px; margin-bottom: 12px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;
+    }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-danger { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
+    .bucket-list { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .bucket-item {
+      padding: 10px; border-radius: 8px; border: 1px solid transparent; cursor: pointer;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .bucket-item.active { background: var(--soft); border-color: #99f6e4; color: var(--primary); font-weight: 600; }
+    .bucket-meta { font-size: 11px; color: var(--muted); }
+    main { flex: 1; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+    .toolbar-left { display: flex; align-items: center; gap: 12px; }
+    .toolbar-right { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input[type="text"] {
+      padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; min-width: 220px;
+    }
+    .dropzone {
+      border: 2px dashed #94a3b8; border-radius: 10px; padding: 22px; text-align: center;
+      background: #f8fafc; color: var(--muted); transition: 0.15s;
+    }
+    .dropzone.dragover { border-color: var(--primary); background: var(--soft); color: var(--primary); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    .breadcrumb { font-size: 13px; color: var(--muted); }
+    .breadcrumb span { cursor: pointer; text-decoration: underline; }
+    .status { font-size: 13px; color: var(--primary); min-height: 18px; }
+  </style>
+</head>
+<body>
+  <aside>
+    <div>
+      <div class="brand">Bucket Storage</div>
+      <button class="btn btn-primary" style="width:100%" onclick="createBucket()">Buat bucket</button>
+      <div id="bucketList" class="bucket-list"></div>
+    </div>
+    <div id="summaryFooter" class="bucket-meta">Total terpakai: 0 B di 0 bucket</div>
+  </aside>
+
+  <main>
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <div>
+          <h2 id="currentBucketTitle" style="margin:0">-</h2>
+          <div id="breadcrumb" class="breadcrumb"></div>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <input id="searchInput" type="text" placeholder="Cari nama file..." oninput="handleSearch()" />
+        <button class="btn" onclick="createFolder()">Folder baru</button>
+        <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">Unggah file</button>
+        <button class="btn btn-danger" onclick="deleteCurrentBucket()">Hapus bucket</button>
+        <input id="fileInput" type="file" multiple accept=".pdf,.docx,.xlsx,.jpg,.jpeg" style="display:none" onchange="uploadFiles(this.files)" />
+      </div>
+    </div>
+
+    <div id="dropzone" class="dropzone">
+      Seret file ke sini untuk mengunggah ke <strong id="dropTarget">-</strong> (PDF, DOCX, XLSX, JPG)
+    </div>
+
+    <div id="statusMsg" class="status"></div>
+
+    <div id="searchPanel" class="card" style="display:none">
+      <h3 style="margin:0 0 8px 0">Hasil Pencarian</h3>
+      <table>
+        <thead>
+          <tr><th>Bucket</th><th>Folder</th><th>Nama File</th><th>Ukuran</th><th>Aksi</th></tr>
+        </thead>
+        <tbody id="searchBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px 0">Isi Bucket / Folder</h3>
+      <table>
+        <thead>
+          <tr><th>Tipe</th><th>Nama</th><th>Ukuran</th><th>Aksi</th></tr>
+        </thead>
+        <tbody id="contentsBody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    let currentBucket = '';
+    let currentFolder = '';
+    let bucketsCache = [];
+
+    function formatBytes(bytes) {
+      if (!bytes) return '0 B';
+      const units = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(1024));
+      return (bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+    }
+
+    function setStatus(msg) {
+      document.getElementById('statusMsg').textContent = msg || '';
+    }
+
+    async function loadBuckets() {
+      const res = await fetch('/api/buckets');
+      const data = await res.json();
+      bucketsCache = data.buckets || [];
+      document.getElementById('summaryFooter').textContent =
+        `Total terpakai: ${formatBytes(data.totalSize)} di ${data.bucketCount} bucket`;
+
+      const listEl = document.getElementById('bucketList');
+      listEl.innerHTML = '';
+      for (const b of bucketsCache) {
+        const div = document.createElement('div');
+        div.className = 'bucket-item' + (b.name === currentBucket ? ' active' : '');
+        div.innerHTML = `<div><div>${b.name}</div><div class="bucket-meta">${b.fungsi}</div></div><div class="bucket-meta">${b.fileCount}</div>`;
+        div.onclick = () => selectBucket(b.name);
+        listEl.appendChild(div);
+      }
+
+      if (!currentBucket && bucketsCache.length > 0) {
+        selectBucket(bucketsCache[0].name);
+      }
+    }
+
+    async function selectBucket(name, folder = '') {
+      currentBucket = name;
+      currentFolder = folder;
+      document.getElementById('currentBucketTitle').textContent = name;
+      document.getElementById('dropTarget').textContent = `${name}/${folder ? folder + '/' : ''}`;
+      renderBreadcrumb();
+      await loadBuckets();
+      await loadContents();
+    }
+
+    function renderBreadcrumb() {
+      const el = document.getElementById('breadcrumb');
+      const parts = currentFolder ? currentFolder.split('/') : [];
+      let html = `<span onclick="selectBucket('${currentBucket}', '')">${currentBucket}</span>`;
+      let acc = '';
+      for (const p of parts) {
+        acc = acc ? `${acc}/${p}` : p;
+        html += ` / <span onclick="selectBucket('${currentBucket}', '${acc}')">${p}</span>`;
+      }
+      el.innerHTML = html;
+    }
+
+    async function loadContents() {
+      if (!currentBucket) return;
+      const res = await fetch(`/api/buckets/${encodeURIComponent(currentBucket)}/contents?folder=${encodeURIComponent(currentFolder)}`);
+      const data = await res.json();
+      const tbody = document.getElementById('contentsBody');
+      tbody.innerHTML = '';
+
+      if (currentFolder) {
+        const parent = currentFolder.split('/').slice(0, -1).join('/');
+        tbody.innerHTML += `<tr><td>Folder</td><td><a href="#" onclick="selectBucket('${currentBucket}', '${parent}');return false;">.. (Kembali)</a></td><td>-</td><td>-</td></tr>`;
+      }
+
+      for (const f of data.folders || []) {
+        const nextPath = currentFolder ? `${currentFolder}/${f}` : f;
+        tbody.innerHTML += `<tr><td>Folder</td><td><a href="#" onclick="selectBucket('${currentBucket}', '${nextPath}');return false;">${f}/</a></td><td>-</td><td>-</td></tr>`;
+      }
+
+      for (const file of data.files || []) {
+        const relPath = currentFolder ? `${currentFolder}/${file.name}` : file.name;
+        tbody.innerHTML += `
+          <tr>
+            <td>File (${file.ext.replace('.', '').toUpperCase()})</td>
+            <td>${file.name}</td>
+            <td>${formatBytes(file.size)}</td>
+            <td>
+              <a href="/api/files/${encodeURIComponent(currentBucket)}/download?path=${encodeURIComponent(relPath)}">Unduh</a> |
+              <a href="#" onclick="deleteFile('${relPath}');return false;">Hapus</a>
+            </td>
+          </tr>`;
+      }
+
+      if (!data.folders?.length && !data.files?.length) {
+        tbody.innerHTML = `<tr><td colspan="4" style="color:#5e6d78">Folder ini kosong. Unggah file atau buat folder baru.</td></tr>`;
+      }
+    }
+
+    async function createBucket() {
+      const name = prompt('Masukkan nama bucket baru:');
+      if (!name) return;
+      const fungsi = prompt('Masukkan fungsi bucket:', 'Penyimpanan dokumen akademik') || '';
+      const res = await fetch('/api/buckets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, fungsi })
+      });
+      const data = await res.json();
+      setStatus(data.message || data.error);
+      if (res.ok) selectBucket(name, '');
+    }
+
+    async function deleteCurrentBucket() {
+      if (!currentBucket) return;
+      if (!confirm(`Hapus bucket "${currentBucket}" beserta isinya?`)) return;
+      const res = await fetch(`/api/buckets/${encodeURIComponent(currentBucket)}`, { method: 'DELETE' });
+      const data = await res.json();
+      currentBucket = '';
+      currentFolder = '';
+      setStatus(data.message || data.error);
+      await loadBuckets();
+    }
+
+    async function createFolder() {
+      if (!currentBucket) return;
+      const folderName = prompt('Masukkan nama folder baru:');
+      if (!folderName) return;
+      const res = await fetch(`/api/buckets/${encodeURIComponent(currentBucket)}/folders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderName, parentFolder: currentFolder })
+      });
+      const data = await res.json();
+      setStatus(data.message || data.error);
+      if (res.ok) loadContents();
+    }
+
+    async function uploadFiles(fileList) {
+      if (!currentBucket || !fileList || !fileList.length) return;
+      const formData = new FormData();
+      formData.append('folder', currentFolder);
+      for (const f of fileList) formData.append('files', f);
+
+      const res = await fetch(`/api/buckets/${encodeURIComponent(currentBucket)}/upload`, {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+      const okCount = data.uploaded?.length || 0;
+      const rejCount = data.rejected?.length || 0;
+      setStatus(`Terunggah: ${okCount} file${rejCount ? `, ditolak: ${rejCount} file (format harus PDF/DOCX/XLSX/JPG)` : ''}`);
+      document.getElementById('fileInput').value = '';
+      await loadBuckets();
+      await loadContents();
+    }
+
+    async function deleteFile(relPath) {
+      if (!confirm(`Hapus file "${relPath}"?`)) return;
+      const res = await fetch(`/api/files/${encodeURIComponent(currentBucket)}?path=${encodeURIComponent(relPath)}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      setStatus(data.message || data.error);
+      await loadBuckets();
+      await loadContents();
+    }
+
+    async function handleSearch() {
+      const q = document.getElementById('searchInput').value.trim();
+      const panel = document.getElementById('searchPanel');
+      if (!q) {
+        panel.style.display = 'none';
+        return;
+      }
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      panel.style.display = 'block';
+      const tbody = document.getElementById('searchBody');
+      tbody.innerHTML = '';
+      if (!data.results?.length) {
+        tbody.innerHTML = `<tr><td colspan="5">Tidak ada file yang cocok dengan "${q}".</td></tr>`;
+        return;
+      }
+      for (const item of data.results) {
+        tbody.innerHTML += `
+          <tr>
+            <td>${item.bucket}</td>
+            <td>${item.folder || '/'}</td>
+            <td>${item.name}</td>
+            <td>${formatBytes(item.size)}</td>
+            <td><a href="/api/files/${encodeURIComponent(item.bucket)}/download?path=${encodeURIComponent(item.path)}">Unduh</a></td>
+          </tr>`;
+      }
+    }
+
+    const dropzone = document.getElementById('dropzone');
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      uploadFiles(e.dataTransfer.files);
+    });
+
+    loadBuckets();
+  </script>
+</body>
+</html>
