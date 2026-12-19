@@ -7,8 +7,13 @@ const path = require("path");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-const STORAGE_ROOT = path.join(__dirname, "..", "storage");
-const META_PATH = path.join(__dirname, "metadata.json");
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const STORAGE_ROOT = IS_VERCEL
+  ? path.join("/tmp", "storage")
+  : path.join(__dirname, "..", "storage");
+const META_PATH = IS_VERCEL
+  ? path.join("/tmp", "metadata.json")
+  : path.join(__dirname, "metadata.json");
 
 const REQUIRED_BUCKETS = [
   { name: "bucket-akademik", fungsi: "Penyimpanan data mahasiswa" },
